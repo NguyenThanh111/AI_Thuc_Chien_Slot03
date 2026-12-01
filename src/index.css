@@ -1,0 +1,73 @@
+:root {
+  --bg: #ffffff;
+  --surface-low: #f2f4f8;
+  --surface-container: #eceef2;
+  --surface-high: #e6e8ec;
+  --navy: #1d2b44;
+  --navy-deep: #07162e;
+  --slate: #506074;
+  --slate-muted: #6f7f95;
+  --slate-card: #58697f;
+  --text-main: #191c1f;
+  --text-variant: #44474d;
+  --border-hair: rgba(29, 43, 68, 0.08);
+  --shadow-soft: 0 4px 20px -2px rgba(29, 43, 68, 0.05);
+  --shadow-hover: 0 14px 34px -6px rgba(29, 43, 68, 0.14);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text-main);
+  font-family: "Be Vietnam Pro", system-ui, -apple-system, BlinkMacSystemFont,
+    "Segoe UI", sans-serif;
+  font-size: 15px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
+h1,
+h2,
+h3,
+h4,
+p,
+ul,
+pre {
+  margin: 0;
+}
+
+button,
+input,
+select {
+  font: inherit;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--navy);
+  outline-offset: 2px;
+}
