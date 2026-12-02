@@ -281,17 +281,25 @@ Ràng buộc trên `bookings`:
 
 | Requirement | AC | UI/API/data | Planned test | Bằng chứng hiện có |
 |---|---|---|---|---|
-| R1 | AC-AUTH-1..3 | `login` view / `/auth/v1/token` | T-E2E-01 | Chưa có |
-| R2 | AC-SCH-1..3 | `schedule` + `bookings_public` | T-E2E-02 | Chưa có |
-| R3 | AC-BOOK-1, 2..7 | Dialog / `create_booking` / `bookings` | T-SQL-01, T-E2E-03 | Chưa có |
-| R4 | AC-CONF-1..5 | `EXCLUDE` + `create_booking` | T-SQL-02..05 | Chưa có |
-| R5 | AC-MY-1..3 | `my-bookings` / `bookings` | T-E2E-04 | Chưa có |
-| R6 | AC-CANCEL-1..5 | Nút Hủy / `cancel_booking` / RLS | T-SQL-06..08, T-E2E-05 | Chưa có |
-| R7 | AC-DATA-1 | Postgres | T-E2E-06 | Chưa có |
-| R8 | AC-DEPLOY-1 | Vercel | T-E2E-07 | Chưa có |
-| (đồng thời) | AC-CONC-1 | `EXCLUDE` | T-SQL-09 (hai kết nối song song) | Chưa có |
-| (riêng tư) | AC-PRIV-1 | `bookings_public` | T-SQL-10 | Chưa có |
-| (bảo mật) | AC-BOOK-8 | RPC + RLS | T-SQL-11 | Chưa có |
+| R1 | AC-AUTH-1..3 | `LoginView` / `/auth/v1/token` | T-E2E-01 | Đạt — Playwright trên `https://roombook-slot03.vercel.app` (clean logged-out `dbCalls=[]`, sai mật khẩu báo đúng `"Email hoặc mật khẩu không đúng"`, đăng nhập hiện email + nút đăng xuất) |
+| R2 | AC-SCH-1..4 | `ScheduleView` + `bookings_public` | T-E2E-02 | Đạt — 10 cột `08:00..17:00`, lịch `09:30–10:30` hiển thị ở cả 2 ô `09:00` và `10:00` cùng nhãn `09:30–10:30`, lịch người khác ghi `"Bận"` |
+| R3 | AC-BOOK-1, 2..7 | `BookingDialog` / `create_booking` / `bookings` | T-SQL-01, T-E2E-03 | Đạt — `supabase/tests/booking-rules.sql` (`ALL_SQL_TESTS_PASSED`) + `scripts/verify-supabase.mjs` (22/22 pass) + Playwright E2E |
+| R4 | AC-CONF-1..5 | `EXCLUDE USING gist` + `create_booking` | T-SQL-02..05 | Đạt — `409` cho overlap & enclosing (dialog giữ mở và giữ nguyên input), `201` cho liền kề, khác phòng và đặt lại khung đã hủy |
+| R5 | AC-MY-1..3 | `MyBookingsView` / `bookings` | T-E2E-04 | Đạt — sắp xếp `starts_at ASC`, hiện cả `active` và `cancelled`, RLS cách ly chủ lịch (`AC-MY-3`: 0 dòng user khác) |
+| R6 | AC-CANCEL-1..5 | Nút Hủy + xác nhận / `cancel_booking` / RLS | T-SQL-06..08, T-E2E-05 | Đạt — `200` chủ lịch, `401` chưa đăng nhập, `403` người khác, `404` id không tồn tại, `409` hủy lần hai; reload vẫn giữ `"Đã hủy"` |
+| R7 | AC-DATA-1 | Postgres (`eyultorxgeidruiekwib.supabase.co`) | T-E2E-06 | Đạt — reload F5 trên production Vercel vẫn đọc lại bản ghi thật từ Postgres |
+| R8 | AC-DEPLOY-1 | Vercel (`https://roombook-slot03.vercel.app`) | T-E2E-07 | Đạt — URL công khai HTTP 200, chạy đầy đủ đăng nhập → đặt phòng → F5 → hủy lịch trên DB production |
+| (đồng thời) | AC-CONC-1 | `EXCLUDE USING gist` | T-SQL-09 (hai request song song) | Đạt — `scripts/verify-supabase.mjs` gửi 2 request song song `Promise.all` cho cùng phòng C 15:00–16:00 → nhận đúng `[201, 409]` |
+| (riêng tư) | AC-PRIV-1 | `bookings_public` | T-SQL-10 | Đạt — `purpose_seen="Bận"`, `leakedInDom=false`, `leakedInNet=false` |
+| (bảo mật) | AC-BOOK-8 | RPC + RLS + table grants | T-SQL-11 | Đạt — `POST /rest/v1/bookings` trả `403`, `create_booking` kèm `p_owner_id` trả `404` |
+
+### Môi trường & Tài khoản thử nghiệm
+
+- **Production URL (Vercel):** `https://roombook-slot03.vercel.app`
+- **Supabase Cloud Project:** `roombook-slot03` (`https://eyultorxgeidruiekwib.supabase.co`, region `ap-southeast-1`)
+- **Repository:** `https://github.com/NguyenThanh111/AI_Thuc_Chien_Slot03`
+- **GitHub Project Board:** `https://github.com/users/NguyenThanh111/projects/4`
+- **Tài khoản demo (đã xác nhận email):** `sv1@roombook.edu.vn` và `sv2@roombook.edu.vn` (mật khẩu demo: `RoomBook@2026`)
 
 ### Planned tests
 
