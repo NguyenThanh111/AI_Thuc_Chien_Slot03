@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from "react";
+import type { Session } from "@supabase/supabase-js";
 import { isSupabaseConfigured, supabase } from "../lib/supabase";
 import { Icon } from "./Icons";
 
 interface LoginViewProps {
-  onSuccess: () => void;
+  onSuccess: (session: Session | null) => void;
 }
 
 export function LoginView({ onSuccess }: LoginViewProps) {
@@ -29,7 +30,7 @@ export function LoginView({ onSuccess }: LoginViewProps) {
 
     setSubmitting(true);
     try {
-      const { error: authError } = await supabase.auth.signInWithPassword({
+      const { data, error: authError } = await supabase.auth.signInWithPassword({
         email: trimmedEmail,
         password,
       });
@@ -47,7 +48,7 @@ export function LoginView({ onSuccess }: LoginViewProps) {
         return;
       }
 
-      onSuccess();
+      onSuccess(data.session ?? null);
     } catch {
       setError("Không thể kết nối tới máy chủ xác thực. Vui lòng thử lại.");
     } finally {

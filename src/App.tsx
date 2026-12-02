@@ -151,7 +151,9 @@ function App() {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, nextSession) => {
       setSession(nextSession);
-      if (!nextSession) {
+      if (nextSession) {
+        setView((prev) => (prev === "login" ? "schedule" : prev));
+      } else {
         setRooms([]);
         setScheduleBookings([]);
         setMyBookings([]);
@@ -627,7 +629,14 @@ function App() {
               <div className="rb-skeleton rb-skeleton-card" />
             </div>
           ) : view === "login" && !session ? (
-            <LoginView onSuccess={() => navigateTo("schedule", "all")} />
+            <LoginView
+              onSuccess={(nextSession) => {
+                if (nextSession) setSession(nextSession);
+                setSelectedRoom("all");
+                setView("schedule");
+                window.scrollTo({ top: 0, behavior: "smooth" });
+              }}
+            />
           ) : view === "overview" ? (
             <div className="rb-stack">
               {/* 1. Asymmetric Editorial Hero with Inline Image Typography */}
