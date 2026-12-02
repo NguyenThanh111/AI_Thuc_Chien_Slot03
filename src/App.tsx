@@ -1,227 +1,356 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { Session } from "@supabase/supabase-js";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
-import { bookings, features, rooms } from "./data";
+import { features } from "./data";
+import { isSupabaseConfigured, supabase } from "./lib/supabase";
+import { getDayBoundsVN, getTodayVN, mapSupabaseError } from "./lib/time";
+import type {
+  BookingPrefill,
+  MyBooking,
+  PublicBooking,
+  Room,
+  View,
+} from "./types/booking";
+import { Icon } from "./components/Icons";
+import { LoginView } from "./components/LoginView";
+import { ScheduleView } from "./components/ScheduleView";
+import { BookingDialog } from "./components/BookingDialog";
+import { MyBookingsView } from "./components/MyBookingsView";
 import "./App.css";
 
 gsap.registerPlugin(ScrollTrigger);
 
-type View = "overview" | "schedule" | "learning";
-
-const IMAGES = {
-  hero: "https://lh3.googleusercontent.com/aida-public/AB6AXuAOLWpCFHlZLUoxLjS0zyOxuOeXZxPej026bb4IA6PcAOryU6m2H4kJjM-aT9_KoznVlDY0L3E4Uu9fyXBfC6pQkO6T2i7f4HjA_03j0PxdSIrfqIPDizlJXoi1sl5j8U8DpTZ7c6TMi9Q0wk39D78P-RQtWdCA2CsfKipu1vSD8jttmHfNFh1N3wqG5Vm47tpu0Iaz9kcSH10igi9l0ke6CSgZTBLjy7nLAb0TRNrrXJI_aPFwkSUWIRVejpsnazw",
-  roomA:
-    "https://lh3.googleusercontent.com/aida-public/AB6AXuBNYg1_Rv_fvEEGvBaBj3V1-thJ1UPgoNN9EgYaH4UTI3pJiDNb-yRaRrazj5XA3e6mvsDydKpT7YHX1Lt08sNTsMGelGC2d1l7iKdmHcWB6XkjpAqn3AFF7gXvJMcgK9tJ9XVWvJkPxpM_puj90j6pXQC76Ks07UbNw4dc3NsHwe5oFKMKklrEyR-iWh51nAzCpjuH_8U2Qc-bMk-D8D8bQKqvZmmZWtr-dbWTIna1DxC4v9FZEGuf_6I9scfUYDo",
-  roomC:
-    "https://lh3.googleusercontent.com/aida-public/AB6AXuBCz79fMT4crxP8MwUSQCQrbvD3gkR5zXRedHWDmo9GOzQlA40kNjxX908a2VLuDKeb4R8qaLH3avTBqNERk3thETibZ2r1LaIJ0-88y6repB6HBtgiRtBhOxH8leyu4X5uCEuXQZyOgZcixLOi3oL5261SKlEKytecNUslG8NcY98wwnuvdlPvSLgYJteMqqhaRCQ9dB_5umWTyKE0LbS-vpxX5nE-fDSv04wZjAgXbubBsfZU_b2me7tcf_Uir1A",
-};
-
-const FEATURED_CARDS = [
+const SHOWCASE_ROOMS = [
   {
     id: "a",
-    badge: "Tầng 2 · 6 chỗ",
-    title: "Phòng A",
-    subtitle: "Học nhóm React · 09:00",
-    location: "Khu A, Tầng 2",
-    image: IMAGES.roomA,
+    name: "Phòng A",
+    capacity: "06 chỗ",
+    location: "Khu A · Tầng 2",
+    summary:
+      "Không gian thảo luận nhóm với bảng kính rộng, ánh sáng tự nhiên và bàn gỗ sồi cho nhóm 4–6 sinh viên.",
+    image: "/images/room-a.jpg",
+    alt: "Phòng học nhóm Phòng A sức chứa 6 chỗ tại Tầng 2",
   },
   {
     id: "b",
-    badge: "Tầng 2 · 10 chỗ",
-    title: "Phòng B",
-    subtitle: "Team meeting · 10:00",
-    location: "Khu Thư viện, Tầng 2",
-    image: IMAGES.hero,
+    name: "Phòng B",
+    capacity: "10 chỗ",
+    location: "Khu Thư viện · Tầng 2",
+    summary:
+      "Phòng studio lớn phù hợp họp dự án, chạy sprint review hoặc thuyết trình nhóm với tấm tiêu âm kiến trúc.",
+    image: "/images/studio-hero.jpg",
+    alt: "Phòng học nhóm lớn Phòng B sức chứa 10 chỗ tại Tầng 2",
   },
   {
     id: "c",
-    badge: "Tầng 3 · 4 chỗ",
-    title: "Phòng C",
-    subtitle: "Ôn tập cá nhân · 08:00",
-    location: "Khu Yên tĩnh, Tầng 3",
-    image: IMAGES.roomC,
+    name: "Phòng C",
+    capacity: "04 chỗ",
+    location: "Khu Yên tĩnh · Tầng 3",
+    summary:
+      "Khoang học yên tĩnh tách biệt, phù hợp ôn thi chuyên sâu hoặc làm việc cặp đôi cần tập trung cao độ.",
+    image: "/images/room-c.jpg",
+    alt: "Khoang học yên tĩnh Phòng C sức chứa 4 chỗ tại Tầng 3",
+  },
+] as const;
+
+const WORKFLOW_STEPS = [
+  {
+    step: "01",
+    title: "Xác thực bằng tài khoản sinh viên",
+    description:
+      "Đăng nhập qua Supabase Auth để mọi lượt đặt phòng gắn đúng danh tính, không dùng tài khoản chung.",
+    icon: "user-check" as const,
   },
   {
-    id: "all",
-    badge: "02/12/2026",
-    title: "Lịch phòng mẫu",
-    subtitle: "Khung giờ 08:00 – 12:00",
-    location: "Tất cả phòng học",
-    image: IMAGES.roomA,
+    step: "02",
+    title: "Tra cứu khung giờ trống theo ngày",
+    description:
+      "Quan sát lưới 10 khung giờ 08:00–18:00 theo múi giờ Asia/Ho_Chi_Minh. Mục đích của người khác được ẩn thành Bận.",
+    icon: "calendar" as const,
   },
+  {
+    step: "03",
+    title: "Đặt lịch an toàn, chặn trùng tại database",
+    description:
+      "Chọn khung bước 15 phút, tối đa 4 giờ. Ràng buộc EXCLUDE trên Postgres đảm bảo không có hai lịch chồng nhau.",
+    icon: "shield" as const,
+  },
+  {
+    step: "04",
+    title: "Theo dõi và hủy chủ động trong Lịch của tôi",
+    description:
+      "Xem toàn bộ lịch đang hoạt động và lịch đã hủy. Hủy lịch giải phóng khung giờ ngay lập tức và vẫn giữ lịch sử.",
+    icon: "bookmark" as const,
+  },
+] as const;
+
+const FALLBACK_ROOMS: Room[] = [
+  { id: "a", name: "Phòng A", capacity: 6, location: "Tầng 2", sort_order: 1 },
+  { id: "b", name: "Phòng B", capacity: 10, location: "Tầng 2", sort_order: 2 },
+  { id: "c", name: "Phòng C", capacity: 4, location: "Tầng 3", sort_order: 3 },
 ];
 
-function Icon({
-  name,
-  size = 20,
-}: {
-  name:
-    | "search"
-    | "arrow"
-    | "compass"
-    | "calendar"
-    | "shield"
-    | "room"
-    | "grid"
-    | "clock"
-    | "pin"
-    | "chevron-left"
-    | "chevron-right"
-    | "route"
-    | "bookmark"
-    | "user-check";
-  size?: number;
-}) {
-  const props = {
-    width: size,
-    height: size,
-    viewBox: "0 0 24 24",
-    fill: "none",
-    stroke: "currentColor",
-    strokeWidth: 2,
-    strokeLinecap: "round" as const,
-    strokeLinejoin: "round" as const,
-    "aria-hidden": true,
-  };
-
-  switch (name) {
-    case "search":
-      return (
-        <svg {...props}>
-          <circle cx="11" cy="11" r="7" />
-          <path d="m20 20-3.5-3.5" />
-        </svg>
-      );
-    case "arrow":
-      return (
-        <svg {...props}>
-          <path d="M5 12h14" />
-          <path d="m13 6 6 6-6 6" />
-        </svg>
-      );
-    case "compass":
-      return (
-        <svg {...props}>
-          <circle cx="12" cy="12" r="9" />
-          <polygon points="15.5 8.5 13.5 13.5 8.5 15.5 10.5 10.5 15.5 8.5" />
-        </svg>
-      );
-    case "calendar":
-      return (
-        <svg {...props}>
-          <rect x="3" y="4" width="18" height="17" rx="3" />
-          <path d="M8 2v4M16 2v4M3 10h18" />
-        </svg>
-      );
-    case "shield":
-      return (
-        <svg {...props}>
-          <path d="M12 3 4 6v6c0 5 3.4 8.6 8 10 4.6-1.4 8-5 8-10V6l-8-3Z" />
-          <path d="m9.5 12 1.8 1.8 3.7-3.8" />
-        </svg>
-      );
-    case "room":
-      return (
-        <svg {...props}>
-          <path d="M4 20V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v15" />
-          <path d="M16 11h2a2 2 0 0 1 2 2v7" />
-          <path d="M2 20h20" />
-          <path d="M11 11h.01" />
-        </svg>
-      );
-    case "grid":
-      return (
-        <svg {...props}>
-          <rect x="3" y="3" width="7" height="7" rx="1.5" />
-          <rect x="14" y="3" width="7" height="7" rx="1.5" />
-          <rect x="3" y="14" width="7" height="7" rx="1.5" />
-          <rect x="14" y="14" width="7" height="7" rx="1.5" />
-        </svg>
-      );
-    case "clock":
-      return (
-        <svg {...props}>
-          <circle cx="12" cy="12" r="9" />
-          <path d="M12 7v5l3 2" />
-        </svg>
-      );
-    case "pin":
-      return (
-        <svg {...props}>
-          <path d="M12 21s6-5.4 6-10a6 6 0 1 0-12 0c0 4.6 6 10 6 10Z" />
-          <circle cx="12" cy="11" r="2" />
-        </svg>
-      );
-    case "chevron-left":
-      return (
-        <svg {...props}>
-          <path d="m15 18-6-6 6-6" />
-        </svg>
-      );
-    case "chevron-right":
-      return (
-        <svg {...props}>
-          <path d="m9 18 6-6-6-6" />
-        </svg>
-      );
-    case "route":
-      return (
-        <svg {...props}>
-          <circle cx="6" cy="18" r="2.5" />
-          <circle cx="18" cy="6" r="2.5" />
-          <path d="M8.5 18H14a3 3 0 0 0 0-6H10a3 3 0 0 1 0-6h5.5" />
-        </svg>
-      );
-    case "bookmark":
-      return (
-        <svg {...props}>
-          <path d="M6 4h12v17l-6-4-6 4V4Z" />
-        </svg>
-      );
-    case "user-check":
-      return (
-        <svg {...props}>
-          <circle cx="9" cy="8" r="3.5" />
-          <path d="M3 19a6 6 0 0 1 12 0" />
-          <path d="m16 11 2 2 4-4" />
-        </svg>
-      );
-  }
-}
-
 function App() {
-  const [view, setView] = useState<View>("overview");
-  const [room, setRoom] = useState("all");
-  const [searchQuery, setSearchQuery] = useState("");
-  const [notice, setNotice] = useState("");
-  const [activeCardOffset, setActiveCardOffset] = useState(0);
+  const [session, setSession] = useState<Session | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+
+  const [view, setView] = useState<View>("login");
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  // Schedule state
+  const [rooms, setRooms] = useState<Room[]>([]);
+  const [selectedRoom, setSelectedRoom] = useState("all");
+  const [selectedDate, setSelectedDate] = useState<string>(() => getTodayVN());
+  const [scheduleBookings, setScheduleBookings] = useState<PublicBooking[]>([]);
+  const [scheduleLoading, setScheduleLoading] = useState(false);
+  const [scheduleError, setScheduleError] = useState("");
+  const [scheduleNotice, setScheduleNotice] = useState("");
+
+  // My bookings state
+  const [myBookings, setMyBookings] = useState<MyBooking[]>([]);
+  const [myLoading, setMyLoading] = useState(false);
+  const [myError, setMyError] = useState("");
+  const [myNotice, setMyNotice] = useState("");
+
+  // Booking dialog state (ADR-04 P1)
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [dialogPrefill, setDialogPrefill] = useState<BookingPrefill | null>(
+    null,
+  );
+  const dialogTriggerRef = useRef<HTMLElement | null>(null);
+
   const rootRef = useRef<HTMLDivElement>(null);
 
+  // 1. Auth session bootstrap (AC-AUTH-1..3)
+  useEffect(() => {
+    let active = true;
+
+    async function initAuth() {
+      if (!isSupabaseConfigured) {
+        if (active) {
+          setSession(null);
+          setView("login");
+          setAuthReady(true);
+        }
+        return;
+      }
+
+      const { data } = await supabase.auth.getSession();
+      if (!active) return;
+
+      const currentSession = data.session ?? null;
+      setSession(currentSession);
+      setView(currentSession ? "overview" : "login");
+      setAuthReady(true);
+    }
+
+    initAuth();
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      setSession(nextSession);
+      if (!nextSession) {
+        setRooms([]);
+        setScheduleBookings([]);
+        setMyBookings([]);
+        setDialogOpen(false);
+        setMobileMenuOpen(false);
+        setView("login");
+      }
+    });
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, []);
+
+  // 2. Fetch public schedule for selectedDate ONLY when authenticated (AC-SCH-1..4, AC-PRIV-1)
+  const fetchSchedule = useCallback(
+    async (dateStr: string) => {
+      if (!session) return;
+      setScheduleLoading(true);
+      setScheduleError("");
+      try {
+        const { startIso, endIso } = getDayBoundsVN(dateStr);
+        const { data, error } = await supabase
+          .from("bookings_public")
+          .select("id, room_id, starts_at, ends_at, status, purpose, is_owner")
+          .gte("starts_at", startIso)
+          .lt("starts_at", endIso)
+          .order("starts_at", { ascending: true });
+
+        if (error) {
+          setScheduleError(mapSupabaseError(error));
+          return;
+        }
+        setScheduleBookings((data as PublicBooking[]) ?? []);
+      } catch {
+        setScheduleError(
+          "Không thể tải bảng lịch phòng. Vui lòng kiểm tra kết nối mạng.",
+        );
+      } finally {
+        setScheduleLoading(false);
+      }
+    },
+    [session],
+  );
+
+  // 4. Fetch current user's own bookings (active + cancelled, starts_at ASC — AC-MY-1..3)
+  const fetchMyBookings = useCallback(async () => {
+    if (!session) return;
+    setMyLoading(true);
+    setMyError("");
+    try {
+      const { data, error } = await supabase
+        .from("bookings")
+        .select(
+          "id, room_id, owner_id, purpose, starts_at, ends_at, status, created_at, cancelled_at",
+        )
+        .eq("owner_id", session.user.id)
+        .order("starts_at", { ascending: true });
+
+      if (error) {
+        setMyError(mapSupabaseError(error));
+        return;
+      }
+      setMyBookings((data as MyBooking[]) ?? []);
+    } catch {
+      setMyError(
+        "Không thể tải danh sách lịch của bạn. Vui lòng kiểm tra kết nối mạng.",
+      );
+    } finally {
+      setMyLoading(false);
+    }
+  }, [session]);
+
+  useEffect(() => {
+    if (!session) return;
+    let active = true;
+    async function load() {
+      const { data, error } = await supabase
+        .from("rooms")
+        .select("id, name, capacity, location, sort_order")
+        .order("sort_order", { ascending: true });
+      if (!active) return;
+      if (error) {
+        setRooms(FALLBACK_ROOMS);
+        return;
+      }
+      setRooms((data as Room[]) ?? FALLBACK_ROOMS);
+    }
+    void load();
+    return () => {
+      active = false;
+    };
+  }, [session]);
+
+  useEffect(() => {
+    if (!session || view !== "schedule") return;
+    let active = true;
+    async function load() {
+      setScheduleLoading(true);
+      setScheduleError("");
+      try {
+        const { startIso, endIso } = getDayBoundsVN(selectedDate);
+        const { data, error } = await supabase
+          .from("bookings_public")
+          .select("id, room_id, starts_at, ends_at, status, purpose, is_owner")
+          .gte("starts_at", startIso)
+          .lt("starts_at", endIso)
+          .order("starts_at", { ascending: true });
+        if (!active) return;
+        if (error) {
+          setScheduleError(mapSupabaseError(error));
+          return;
+        }
+        setScheduleBookings((data as PublicBooking[]) ?? []);
+      } catch {
+        if (active) {
+          setScheduleError(
+            "Không thể tải bảng lịch phòng. Vui lòng kiểm tra kết nối mạng.",
+          );
+        }
+      } finally {
+        if (active) {
+          setScheduleLoading(false);
+        }
+      }
+    }
+    void load();
+    return () => {
+      active = false;
+    };
+  }, [session, view, selectedDate]);
+
+  useEffect(() => {
+    if (!session || view !== "my-bookings") return;
+    const userId = session.user.id;
+    let active = true;
+    async function load() {
+      setMyLoading(true);
+      setMyError("");
+      try {
+        const { data, error } = await supabase
+          .from("bookings")
+          .select(
+            "id, room_id, owner_id, purpose, starts_at, ends_at, status, created_at, cancelled_at",
+          )
+          .eq("owner_id", userId)
+          .order("starts_at", { ascending: true });
+        if (!active) return;
+        if (error) {
+          setMyError(mapSupabaseError(error));
+          return;
+        }
+        setMyBookings((data as MyBooking[]) ?? []);
+      } catch {
+        if (active) {
+          setMyError(
+            "Không thể tải danh sách lịch của bạn. Vui lòng kiểm tra kết nối mạng.",
+          );
+        }
+      } finally {
+        if (active) {
+          setMyLoading(false);
+        }
+      }
+    }
+    void load();
+    return () => {
+      active = false;
+    };
+  }, [session, view]);
+
+  // 5. GSAP subtle motion with prefers-reduced-motion guard
   useLayoutEffect(() => {
+    if (!authReady) return;
     const mm = gsap.matchMedia();
     const ctx = gsap.context(() => {
       mm.add("(prefers-reduced-motion: no-preference)", () => {
         if (view === "overview") {
-          const heroTl = gsap.timeline({ defaults: { ease: "power3.out" } });
-          heroTl
-            .from(".js-hero-bg", { scale: 1.08, duration: 1.2 })
-            .from(
-              ".js-hero-item",
-              { y: 28, opacity: 0, duration: 0.75, stagger: 0.1 },
-              "-=0.9",
-            );
+          gsap.from(".js-hero-item", {
+            y: 22,
+            opacity: 0,
+            duration: 0.7,
+            stagger: 0.08,
+            ease: "power3.out",
+            clearProps: "transform,opacity",
+          });
         }
 
         gsap.utils.toArray<HTMLElement>(".js-reveal").forEach((el) => {
           gsap.from(el, {
-            y: 34,
+            y: 24,
             opacity: 0,
-            duration: 0.75,
-            ease: "power2.out",
-            clearProps: "transform",
+            duration: 0.65,
+            ease: "power3.out",
+            clearProps: "transform,opacity",
             scrollTrigger: {
               trigger: el,
-              start: "top 86%",
+              start: "top 88%",
               once: true,
             },
           });
@@ -231,16 +360,15 @@ function App() {
           const items = group.querySelectorAll(".js-stagger-item");
           if (!items.length) return;
           gsap.from(items, {
-            y: 38,
+            y: 26,
             opacity: 0,
-            scale: 0.97,
-            duration: 0.7,
-            stagger: 0.12,
-            ease: "power2.out",
-            clearProps: "transform",
+            duration: 0.6,
+            stagger: 0.09,
+            ease: "power3.out",
+            clearProps: "transform,opacity",
             scrollTrigger: {
               trigger: group,
-              start: "top 84%",
+              start: "top 86%",
               once: true,
             },
           });
@@ -252,43 +380,73 @@ function App() {
       ctx.revert();
       mm.revert();
     };
-  }, [view]);
+  }, [view, authReady]);
 
-  function navigateTo(nextView: View, roomFilter = "all") {
+  function navigateTo(nextView: View, roomFilter?: string) {
+    setMobileMenuOpen(false);
+    if ((nextView === "schedule" || nextView === "my-bookings") && !session) {
+      setView("login");
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
+    if (roomFilter !== undefined) {
+      setSelectedRoom(roomFilter);
+    }
     setView(nextView);
-    setRoom(roomFilter);
-    setNotice("");
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
-  function scrollToSection(id: string) {
-    if (view !== "overview") {
-      setView("overview");
-      setTimeout(() => {
-        document.getElementById(id)?.scrollIntoView({ behavior: "smooth" });
-      }, 60);
+  function handleOpenBooking(
+    prefill?: BookingPrefill,
+    triggerEl?: HTMLElement | null,
+  ) {
+    if (!session) {
+      setView("login");
       return;
     }
-    document.getElementById(id)?.scrollIntoView({ behavior: "smooth" });
+    dialogTriggerRef.current = triggerEl ?? (document.activeElement as HTMLElement);
+    setDialogPrefill(prefill ?? { date: selectedDate });
+    setDialogOpen(true);
   }
 
-  const normalizedQuery = searchQuery.trim().toLowerCase();
-  const visibleFeatured = FEATURED_CARDS.filter(
-    (card) =>
-      !normalizedQuery ||
-      card.title.toLowerCase().includes(normalizedQuery) ||
-      card.subtitle.toLowerCase().includes(normalizedQuery) ||
-      card.location.toLowerCase().includes(normalizedQuery) ||
-      card.badge.toLowerCase().includes(normalizedQuery),
-  );
+  function handleCloseBooking() {
+    setDialogOpen(false);
+    requestAnimationFrame(() => {
+      dialogTriggerRef.current?.focus();
+    });
+  }
 
-  const orderedFeatured =
-    visibleFeatured.length > 1 && activeCardOffset > 0
-      ? [
-          ...visibleFeatured.slice(activeCardOffset % visibleFeatured.length),
-          ...visibleFeatured.slice(0, activeCardOffset % visibleFeatured.length),
-        ]
-      : visibleFeatured;
+  async function handleBookingCreated(createdDate: string) {
+    setDialogOpen(false);
+    setSelectedDate(createdDate);
+    setScheduleNotice("Đã đặt phòng");
+    setMyNotice("Đã đặt phòng");
+
+    await Promise.all([fetchSchedule(createdDate), fetchMyBookings()]);
+
+    if (view !== "schedule" && view !== "my-bookings") {
+      setView("schedule");
+    }
+
+    requestAnimationFrame(() => {
+      dialogTriggerRef.current?.focus();
+    });
+  }
+
+  async function handleBookingCancelled() {
+    setMyNotice("Đã hủy lịch đặt phòng");
+    setScheduleNotice("Đã hủy lịch và giải phóng khung giờ");
+    await Promise.all([fetchMyBookings(), fetchSchedule(selectedDate)]);
+  }
+
+  async function handleSignOut() {
+    setMobileMenuOpen(false);
+    await supabase.auth.signOut();
+    setSession(null);
+    setView("login");
+  }
+
+  const activeRooms = rooms.length > 0 ? rooms : FALLBACK_ROOMS;
 
   return (
     <div className="rb-page" ref={rootRef}>
@@ -298,10 +456,11 @@ function App() {
             <button
               type="button"
               className="rb-logo"
-              onClick={() => navigateTo("overview")}
+              onClick={() => navigateTo(session ? "overview" : "login")}
             >
               RoomBook<span>.</span>
             </button>
+
             <nav className="rb-nav" aria-label="Điều hướng chính">
               <button
                 type="button"
@@ -312,25 +471,20 @@ function App() {
               </button>
               <button
                 type="button"
-                className="rb-nav-link"
-                onClick={() => scrollToSection("rooms-showcase")}
-              >
-                Phòng học
-              </button>
-              <button
-                type="button"
                 className={`rb-nav-link ${view === "schedule" ? "active" : ""}`}
-                onClick={() => navigateTo("schedule")}
+                onClick={() => navigateTo("schedule", "all")}
               >
                 Lịch phòng
               </button>
-              <button
-                type="button"
-                className="rb-nav-link"
-                onClick={() => scrollToSection("bento-features")}
-              >
-                Chức năng
-              </button>
+              {session && (
+                <button
+                  type="button"
+                  className={`rb-nav-link ${view === "my-bookings" ? "active" : ""}`}
+                  onClick={() => navigateTo("my-bookings")}
+                >
+                  Lịch của tôi
+                </button>
+              )}
               <button
                 type="button"
                 className={`rb-nav-link ${view === "learning" ? "active" : ""}`}
@@ -342,152 +496,307 @@ function App() {
           </div>
 
           <div className="rb-header-right">
-            <label className="rb-search" aria-label="Tìm kiếm phòng học">
-              <Icon name="search" size={16} />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => {
-                  setSearchQuery(e.target.value);
-                  if (view !== "overview") setView("overview");
-                }}
-                placeholder="Tìm phòng học, tầng, sức chứa..."
-              />
-            </label>
+            {session ? (
+              <>
+                <span className="rb-user-email" title={session.user.email}>
+                  {session.user.email}
+                </span>
+                <button
+                  type="button"
+                  className="rb-btn rb-btn-navy rb-header-cta"
+                  onClick={(e) =>
+                    handleOpenBooking({ date: selectedDate }, e.currentTarget)
+                  }
+                >
+                  Đặt phòng
+                </button>
+                <button
+                  type="button"
+                  className="rb-btn rb-btn-outline rb-logout-btn"
+                  onClick={handleSignOut}
+                  aria-label="Đăng xuất"
+                >
+                  <Icon name="logout" size={16} />
+                  <span>Đăng xuất</span>
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                className="rb-btn rb-btn-navy"
+                onClick={() => navigateTo("login")}
+              >
+                Đăng nhập
+              </button>
+            )}
+
             <button
               type="button"
-              className="rb-btn rb-btn-navy"
-              onClick={() => navigateTo("schedule")}
+              className="rb-icon-btn rb-mobile-menu-btn"
+              aria-label={mobileMenuOpen ? "Đóng menu" : "Mở menu điều hướng"}
+              aria-expanded={mobileMenuOpen}
+              onClick={() => setMobileMenuOpen((prev) => !prev)}
             >
-              Đặt phòng ngay
-            </button>
-            <button
-              type="button"
-              className="rb-avatar-btn"
-              title="RoomBook Team · Dự án lớp học"
-              onClick={() => navigateTo("learning")}
-            >
-              RB
+              <Icon name={mobileMenuOpen ? "close" : "menu"} size={20} />
             </button>
           </div>
         </div>
+
+        {mobileMenuOpen && (
+          <div className="rb-mobile-drawer">
+            <div className="rb-container rb-mobile-drawer-inner">
+              <button
+                type="button"
+                className={`rb-mobile-link ${view === "overview" ? "active" : ""}`}
+                onClick={() => navigateTo("overview")}
+              >
+                Tổng quan
+              </button>
+              <button
+                type="button"
+                className={`rb-mobile-link ${view === "schedule" ? "active" : ""}`}
+                onClick={() => navigateTo("schedule", "all")}
+              >
+                Lịch phòng
+              </button>
+              {session && (
+                <button
+                  type="button"
+                  className={`rb-mobile-link ${view === "my-bookings" ? "active" : ""}`}
+                  onClick={() => navigateTo("my-bookings")}
+                >
+                  Lịch của tôi
+                </button>
+              )}
+              <button
+                type="button"
+                className={`rb-mobile-link ${view === "learning" ? "active" : ""}`}
+                onClick={() => navigateTo("learning")}
+              >
+                Lộ trình
+              </button>
+
+              <div className="rb-mobile-drawer-foot">
+                {session ? (
+                  <>
+                    <div className="rb-mobile-email">{session.user.email}</div>
+                    <div className="rb-mobile-actions">
+                      <button
+                        type="button"
+                        className="rb-btn rb-btn-navy"
+                        onClick={(e) => {
+                          setMobileMenuOpen(false);
+                          handleOpenBooking(
+                            { date: selectedDate },
+                            e.currentTarget,
+                          );
+                        }}
+                      >
+                        Đặt phòng
+                      </button>
+                      <button
+                        type="button"
+                        className="rb-btn rb-btn-outline"
+                        onClick={handleSignOut}
+                      >
+                        <Icon name="logout" size={16} />
+                        <span>Đăng xuất</span>
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className="rb-btn rb-btn-navy rb-btn-full"
+                    onClick={() => navigateTo("login")}
+                  >
+                    Đăng nhập
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
       </header>
 
       <main className="rb-main">
         <div className="rb-container">
-          {view === "overview" && (
+          {!authReady ? (
+            <div className="rb-auth-skeleton" aria-hidden="true">
+              <div className="rb-skeleton rb-skeleton-hero" />
+              <div className="rb-skeleton rb-skeleton-card" />
+            </div>
+          ) : view === "login" && !session ? (
+            <LoginView onSuccess={() => navigateTo("schedule", "all")} />
+          ) : view === "overview" ? (
             <div className="rb-stack">
-              {/* 1. Hero Section */}
-              <section className="rb-hero">
-                <div
-                  className="rb-hero-bg js-hero-bg"
-                  style={{ backgroundImage: `url(${IMAGES.hero})` }}
-                />
-                <div className="rb-hero-overlay" />
-                <div className="rb-hero-content">
-                  <div className="rb-hero-pill js-hero-item">
-                    <span className="rb-hero-dot" />
-                    <span>Campus Edition · Slot 3 &amp; 4</span>
+              {/* 1. Asymmetric Editorial Hero with Inline Image Typography */}
+              <section className="rb-hero-asymmetric">
+                <div className="rb-hero-copy">
+                  <div className="rb-eyebrow js-hero-item">
+                    <span className="rb-live-dot" aria-hidden="true" />
+                    <span>Campus Study Spaces · 08:00–18:00</span>
                   </div>
-                  <div className="rb-hero-title-row js-hero-item">
-                    <h1 className="rb-hero-title">ROOMBOOK</h1>
-                    <span className="rb-hero-badge">Khuôn viên số</span>
-                  </div>
+
+                  <h1 className="rb-hero-headline js-hero-item">
+                    Đặt đúng{" "}
+                    <span className="rb-inline-thumb">
+                      <img
+                        src="/images/room-a.jpg"
+                        alt="Không gian Phòng A"
+                        width={108}
+                        height={60}
+                      />
+                    </span>{" "}
+                    phòng học cho mỗi{" "}
+                    <span className="rb-inline-thumb">
+                      <img
+                        src="/images/room-c.jpg"
+                        alt="Khoang học Phòng C"
+                        width={108}
+                        height={60}
+                      />
+                    </span>{" "}
+                    buổi làm việc nhóm.
+                  </h1>
+
                   <p className="rb-hero-sub js-hero-item">
-                    Đúng phòng. Đúng giờ. Sẵn sàng cộng tác. RoomBook giúp sinh
-                    viên tìm phòng, xem lịch và đặt không gian cho buổi học nhóm
-                    tiếp theo.
+                    RoomBook kết nối trực tiếp lịch trống ba phòng học trong
+                    khuôn viên, chặn trùng khung giờ tại tầng cơ sở dữ liệu và
+                    giúp sinh viên quản lý toàn bộ lịch đã đặt tại một nơi.
                   </p>
-                  <div className="rb-hero-actions js-hero-item">
+
+                  <div className="rb-hero-cta-row js-hero-item">
                     <button
                       type="button"
-                      className="rb-btn rb-btn-white"
-                      onClick={() => navigateTo("schedule")}
+                      className="rb-btn rb-btn-navy"
+                      onClick={(e) =>
+                        session
+                          ? navigateTo("schedule", "all")
+                          : handleOpenBooking(undefined, e.currentTarget)
+                      }
                     >
-                      <span>Đặt phòng ngay</span>
+                      <span>{session ? "Mở bảng lịch phòng" : "Đặt phòng ngay"}</span>
                       <Icon name="arrow" size={16} />
                     </button>
-                    <button
-                      type="button"
-                      className="rb-btn rb-btn-glass"
-                      onClick={() => scrollToSection("rooms-showcase")}
-                    >
-                      Khám phá phòng học
-                    </button>
                   </div>
+
+                  <dl className="rb-hero-facts js-hero-item">
+                    <div>
+                      <dt>Không gian</dt>
+                      <dd className="rb-mono-inline">03 phòng</dd>
+                    </div>
+                    <div>
+                      <dt>Giờ mở cửa</dt>
+                      <dd className="rb-mono-inline">08:00–18:00</dd>
+                    </div>
+                    <div>
+                      <dt>Bước đặt</dt>
+                      <dd className="rb-mono-inline">15 phút</dd>
+                    </div>
+                    <div>
+                      <dt>Giới hạn</dt>
+                      <dd className="rb-mono-inline">Tối đa 04 giờ</dd>
+                    </div>
+                  </dl>
+                </div>
+
+                <div className="rb-hero-media js-hero-item">
+                  <figure className="rb-hero-figure">
+                    <img
+                      src="/images/studio-hero.jpg"
+                      alt="Phòng studio học nhóm ngập ánh sáng tự nhiên tại Phòng B"
+                    />
+                    <figcaption className="rb-hero-caption">
+                      <span className="rb-mono-inline">PHÒNG B · TẦNG 2</span>
+                      <span>10 chỗ ngồi · Khu Thư viện</span>
+                    </figcaption>
+                  </figure>
                 </div>
               </section>
 
-              {/* 2. Value Proposition & Stacked Feature Cards */}
-              <section className="rb-split">
-                <div className="js-reveal">
-                  <div className="rb-eyebrow">
-                    <span className="rb-eyebrow-line" />
-                    <span>Tiện ích tối ưu</span>
+              {/* 2. Architectural Rooms Showcase — Asymmetric 2-column layout, zero text over images */}
+              <section id="rooms-showcase" className="rb-section-band js-reveal">
+                <div className="rb-section-head">
+                  <div>
+                    <div className="rb-eyebrow">
+                      <span className="rb-eyebrow-line" />
+                      <span>Danh mục phòng học</span>
+                    </div>
+                    <h2 className="rb-h2">Ba không gian thiết kế cho từng quy mô nhóm.</h2>
                   </div>
-                  <h2 className="rb-h2">
-                    Tại sao sinh viên chọn RoomBook cho mỗi buổi học nhóm
-                  </h2>
                   <p className="rb-lead">
-                    Từ không gian yên tĩnh đến phòng thảo luận nhóm, RoomBook
-                    giúp tìm phòng theo nhu cầu, kiểm tra lịch trống và ngăn
-                    trùng giờ chính xác đến từng phút.
+                    Chọn phòng phù hợp với số lượng thành viên và tính chất buổi
+                    học. Nhấn vào từng phòng để xem trực tiếp các khung giờ trống
+                    trong ngày.
                   </p>
-                  <div className="rb-icon-pills" aria-hidden="true">
-                    <span className="rb-icon-circle">
-                      <Icon name="compass" size={18} />
-                    </span>
-                    <span className="rb-icon-circle">
-                      <Icon name="calendar" size={18} />
-                    </span>
-                    <span className="rb-icon-circle">
-                      <Icon name="shield" size={18} />
-                    </span>
-                  </div>
-                  <div className="rb-stats">
-                    <div>
-                      <span className="rb-stat-icon">
-                        <Icon name="room" size={16} />
-                      </span>
-                      <div className="rb-stat-val">3 Phòng</div>
-                      <div className="rb-stat-label">Tầng 2 &amp; Tầng 3</div>
-                    </div>
-                    <div>
-                      <span className="rb-stat-icon">
-                        <Icon name="grid" size={16} />
-                      </span>
-                      <div className="rb-stat-val">6 Mô-đun</div>
-                      <div className="rb-stat-label">Phạm vi MVP UI</div>
-                    </div>
-                    <div>
-                      <span className="rb-stat-icon">
-                        <Icon name="clock" size={16} />
-                      </span>
-                      <div className="rb-stat-val">08–12h</div>
-                      <div className="rb-stat-label">Lịch mẫu 02/12</div>
-                    </div>
-                  </div>
                 </div>
 
-                <div className="rb-feature-stack js-stagger-group">
-                  {features.slice(0, 3).map((item, idx) => (
+                <div className="rb-rooms-editorial js-stagger-group">
+                  {SHOWCASE_ROOMS.map((item, idx) => (
                     <article
-                      key={item.title}
-                      className="rb-slate-card js-stagger-item"
+                      key={item.id}
+                      className={`rb-room-editorial-card js-stagger-item ${
+                        idx === 0 ? "is-featured" : ""
+                      }`}
                     >
-                      <div className="rb-slate-icon-box">
-                        <Icon
-                          name={
-                            idx === 0
-                              ? "search"
-                              : idx === 1
-                                ? "calendar"
-                                : "clock"
-                          }
-                          size={24}
-                        />
+                      <div className="rb-room-photo-frame">
+                        <img src={item.image} alt={item.alt} />
                       </div>
-                      <div>
+                      <div className="rb-room-body">
+                        <div className="rb-room-meta-row">
+                          <span className="rb-mono-tag">{item.capacity}</span>
+                          <span className="rb-room-loc">
+                            <Icon name="pin" size={14} />
+                            <span>{item.location}</span>
+                          </span>
+                        </div>
+                        <h3>{item.name}</h3>
+                        <p>{item.summary}</p>
+                        <button
+                          type="button"
+                          className="rb-text-action"
+                          onClick={() => navigateTo("schedule", item.id)}
+                        >
+                          <span>Xem lịch {item.name}</span>
+                          <Icon name="arrow" size={15} />
+                        </button>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              </section>
+
+              {/* 3. Asymmetric 2-Column Zig-Zag Workflow (replaces 3-equal-card rows) */}
+              <section className="rb-workflow-section js-reveal">
+                <div className="rb-workflow-intro">
+                  <div className="rb-eyebrow">
+                    <span className="rb-eyebrow-line" />
+                    <span>Vận hành rõ ràng</span>
+                  </div>
+                  <h2 className="rb-h2">
+                    Mọi quy tắc đặt phòng được bảo đảm từ giao diện đến Postgres.
+                  </h2>
+                  <p className="rb-lead">
+                    Thay vì hỏi nhau trong nhóm chat rồi phát hiện trùng giờ khi
+                    đến cửa, RoomBook chuẩn hóa toàn bộ vòng đời một lượt đặt
+                    phòng theo đặc tả đã chốt.
+                  </p>
+                </div>
+
+                <div className="rb-workflow-list js-stagger-group">
+                  {WORKFLOW_STEPS.map((item) => (
+                    <article
+                      key={item.step}
+                      className="rb-workflow-row js-stagger-item"
+                    >
+                      <div className="rb-workflow-num rb-mono-inline">
+                        {item.step}
+                      </div>
+                      <div className="rb-workflow-icon" aria-hidden="true">
+                        <Icon name={item.icon} size={20} />
+                      </div>
+                      <div className="rb-workflow-content">
                         <h3>{item.title}</h3>
                         <p>{item.description}</p>
                       </div>
@@ -495,370 +804,81 @@ function App() {
                   ))}
                 </div>
               </section>
-
-              {/* 3. Featured Rooms Showcase */}
-              <section id="rooms-showcase" className="rb-showcase js-reveal">
-                <div className="rb-showcase-head">
-                  <div>
-                    <div className="rb-eyebrow">
-                      <span>Không gian học tập</span>
-                    </div>
-                    <h2 className="rb-h2" style={{ marginBottom: 0 }}>
-                      Không gian học nổi bật
-                    </h2>
-                  </div>
-                  <p>
-                    Từ phòng cá nhân yên tĩnh đến phòng họp nhóm lớn, chọn nơi
-                    phù hợp nhất cho nhu cầu trao đổi chuyên đề của bạn.
-                  </p>
-                </div>
-
-                <div className="rb-room-grid js-stagger-group">
-                  {orderedFeatured.length > 0 ? (
-                    orderedFeatured.map((card) => (
-                      <button
-                        key={card.id}
-                        type="button"
-                        className="rb-room-card js-stagger-item"
-                        onClick={() => navigateTo("schedule", card.id)}
-                      >
-                        <div
-                          className="rb-room-card-bg"
-                          style={{ backgroundImage: `url(${card.image})` }}
-                        />
-                        <div className="rb-room-card-grad" />
-                        <div className="rb-room-card-top">
-                          <span className="rb-room-pill">{card.badge}</span>
-                        </div>
-                        <div className="rb-room-card-bottom">
-                          <h3>{card.title}</h3>
-                          <p>{card.subtitle}</p>
-                          <span className="rb-room-loc">
-                            <Icon name="pin" size={14} />
-                            <span>{card.location}</span>
-                          </span>
-                        </div>
-                      </button>
-                    ))
-                  ) : (
-                    <p style={{ gridColumn: "1 / -1", color: "var(--slate)" }}>
-                      Không tìm thấy phòng phù hợp với từ khóa "{searchQuery}".
-                    </p>
-                  )}
-                </div>
-
-                <div className="rb-showcase-foot">
-                  <button
-                    type="button"
-                    className="rb-btn rb-btn-navy"
-                    onClick={() => navigateTo("schedule")}
-                  >
-                    Xem lịch phòng
-                  </button>
-                  <div className="rb-arrow-group">
-                    <button
-                      type="button"
-                      className="rb-circle-arrow"
-                      aria-label="Xoay thẻ phòng sang trái"
-                      onClick={() =>
-                        setActiveCardOffset((prev) =>
-                          prev === 0 ? FEATURED_CARDS.length - 1 : prev - 1,
-                        )
-                      }
-                    >
-                      <Icon name="chevron-left" size={18} />
-                    </button>
-                    <button
-                      type="button"
-                      className="rb-circle-arrow"
-                      aria-label="Xoay thẻ phòng sang phải"
-                      onClick={() =>
-                        setActiveCardOffset(
-                          (prev) => (prev + 1) % FEATURED_CARDS.length,
-                        )
-                      }
-                    >
-                      <Icon name="chevron-right" size={18} />
-                    </button>
-                  </div>
-                </div>
-              </section>
-
-              {/* 4. Capabilities & Roadmap Bento */}
-              <section
-                id="bento-features"
-                className="rb-bento js-stagger-group"
-              >
-                <div className="rb-bento-slate js-stagger-item">
-                  <div>
-                    <span className="rb-bento-icon-soft">
-                      <Icon name="route" size={20} />
-                    </span>
-                    <h3>Chức năng &amp; Lộ trình</h3>
-                    <p>
-                      Từ bản starter React tinh gọn đến luồng tương tác
-                      UI–API–database hoàn chỉnh trong lộ trình học tập Slot 3
-                      &amp; Slot 4.
-                    </p>
-                  </div>
-                  <div style={{ paddingTop: 24 }}>
-                    <button
-                      type="button"
-                      className="rb-btn rb-btn-navy"
-                      onClick={() => navigateTo("learning")}
-                    >
-                      Xem tất cả chức năng
-                    </button>
-                  </div>
-                </div>
-
-                <article className="rb-bento-photo js-stagger-item">
-                  <div
-                    className="rb-bento-photo-bg"
-                    style={{ backgroundImage: `url(${IMAGES.roomA})` }}
-                  />
-                  <div className="rb-bento-photo-grad" />
-                  <span className="rb-bento-badge">
-                    <Icon name="clock" size={20} />
-                  </span>
-                  <div className="rb-bento-photo-text">
-                    <h4>{features[2].title}</h4>
-                    <p>{features[2].description}</p>
-                  </div>
-                </article>
-
-                <article className="rb-bento-photo js-stagger-item">
-                  <div
-                    className="rb-bento-photo-bg"
-                    style={{ backgroundImage: `url(${IMAGES.roomC})` }}
-                  />
-                  <div className="rb-bento-photo-grad" />
-                  <span className="rb-bento-badge">
-                    <Icon name="bookmark" size={20} />
-                  </span>
-                  <div className="rb-bento-photo-text">
-                    <h4>Quản lý &amp; Lưu lịch</h4>
-                    <p>
-                      Xem lại các lịch đã đặt, hủy khi kế hoạch thay đổi và kết
-                      nối API/database để lưu dữ liệu bền vững.
-                    </p>
-                  </div>
-                </article>
-              </section>
-
-              {/* 5. 3-Step Booking */}
-              <section className="rb-steps-section js-reveal">
-                <div className="rb-eyebrow" style={{ justifyContent: "center" }}>
-                  <span>Quy trình đơn giản</span>
-                </div>
-                <h2 className="rb-h2">Đặt phòng dễ dàng chỉ với 3 bước.</h2>
-
-                <div className="rb-steps-grid js-stagger-group">
-                  <div className="rb-step-item js-stagger-item">
-                    <span className="rb-step-circle">
-                      <Icon name="search" size={26} />
-                    </span>
-                    <h3>1. Tìm không gian</h3>
-                    <p>Xem phòng theo nhu cầu, sức chứa và vị trí tầng học.</p>
-                  </div>
-                  <div className="rb-step-item js-stagger-item">
-                    <span className="rb-step-circle">
-                      <Icon name="calendar" size={26} />
-                    </span>
-                    <h3>2. Chọn thời gian</h3>
-                    <p>Kiểm tra lịch trống trước khi đặt để tránh chồng chéo.</p>
-                  </div>
-                  <div className="rb-step-item js-stagger-item">
-                    <span className="rb-step-circle">
-                      <Icon name="user-check" size={26} />
-                    </span>
-                    <h3>3. Quản lý lịch hẹn</h3>
-                    <p>Xem và hủy lịch của mình linh hoạt khi cần thiết.</p>
-                  </div>
-                </div>
-              </section>
             </div>
-          )}
-
-          {view === "schedule" && (
-            <div className="js-reveal">
-              <div className="rb-subpage-head">
-                <div className="rb-eyebrow">
-                  <span className="rb-eyebrow-line" />
-                  <span>Khám phá giao diện dự kiến</span>
-                </div>
-                <h1>Lịch phòng mẫu</h1>
-                <p>
-                  Dữ liệu cố định ngày 02/12/2026. Chưa kết nối API hoặc
-                  database.
-                </p>
-              </div>
-
-              <div className="rb-toolbar">
-                <div className="rb-filter-group" role="group" aria-label="Lọc theo phòng">
-                  <button
-                    type="button"
-                    className={`rb-chip ${room === "all" ? "active" : ""}`}
-                    onClick={() => setRoom("all")}
-                  >
-                    Tất cả phòng
-                  </button>
-                  {rooms.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      className={`rb-chip ${room === item.id ? "active" : ""}`}
-                      onClick={() => setRoom(item.id)}
-                    >
-                      {item.name}
-                    </button>
-                  ))}
-                </div>
-                <div className="rb-filter-group">
-                  <span style={{ fontSize: 13, color: "var(--slate)" }}>
-                    Thứ Tư, 02 tháng 12, 2026
-                  </span>
-                  <button
-                    type="button"
-                    className="rb-btn rb-btn-navy"
-                    onClick={() =>
-                      setNotice(
-                        "Đặt phòng là chức năng dự kiến cho slot 4. Bản starter chưa tạo hoặc lưu lịch đặt.",
-                      )
-                    }
-                  >
-                    Đặt phòng · xem phạm vi
-                  </button>
-                </div>
-              </div>
-
-              {notice && (
-                <div className="rb-notice" role="status">
-                  <span>{notice}</span>
-                  <button
-                    type="button"
-                    aria-label="Đóng thông báo"
-                    onClick={() => setNotice("")}
-                  >
-                    ×
-                  </button>
-                </div>
-              )}
-
-              <div className="rb-table-card">
-                <table className="rb-table">
-                  <caption>
-                    Lịch minh họa — các ô trống chưa được kiểm tra khả dụng thực
-                    tế
-                  </caption>
-                  <thead>
-                    <tr>
-                      <th scope="col">Phòng / giờ</th>
-                      {[8, 9, 10, 11, 12].map((hour) => (
-                        <th scope="col" key={hour}>
-                          {String(hour).padStart(2, "0")}:00
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rooms
-                      .filter((item) => room === "all" || item.id === room)
-                      .map((item) => (
-                        <tr key={item.id}>
-                          <th scope="row">
-                            <strong>{item.name}</strong>
-                            <small>
-                              {item.capacity} chỗ · {item.location}
-                            </small>
-                          </th>
-                          {[8, 9, 10, 11, 12].map((hour) => {
-                            const booking = bookings.find(
-                              (b) => b.room === item.id && b.hour === hour,
-                            );
-                            return (
-                              <td key={hour}>
-                                {booking ? (
-                                  <div className={`rb-slot ${booking.color}`}>
-                                    <strong>{booking.title}</strong>
-                                    <small>
-                                      {hour}:00–{hour + 1}:00
-                                    </small>
-                                  </div>
-                                ) : (
-                                  <span className="rb-empty-slot">—</span>
-                                )}
-                              </td>
-                            );
-                          })}
-                        </tr>
-                      ))}
-                  </tbody>
-                </table>
-              </div>
-
-              <div className="rb-panel-grid">
-                <article className="rb-panel">
-                  <h3>Luồng sẽ triển khai</h3>
-                  <p>
-                    Chọn phòng → Chọn thời gian → Xác nhận → Lưu lịch → Tải lại
-                    vẫn thấy → Hủy lịch của mình.
-                  </p>
-                </article>
-                <article className="rb-panel">
-                  <h3>Quy tắc dự kiến</h3>
-                  <p>
-                    Không trùng lịch cùng phòng. Giờ bắt đầu trước giờ kết thúc.
-                    Chỉ chủ lịch được hủy. Hai lịch liền kề được phép.
-                  </p>
-                </article>
-              </div>
-            </div>
-          )}
-
-          {view === "learning" && (
+          ) : view === "schedule" && session ? (
+            <ScheduleView
+              rooms={activeRooms}
+              bookings={scheduleBookings}
+              selectedDate={selectedDate}
+              selectedRoom={selectedRoom}
+              loading={scheduleLoading}
+              error={scheduleError}
+              notice={scheduleNotice}
+              onDismissNotice={() => setScheduleNotice("")}
+              onDateChange={setSelectedDate}
+              onRoomChange={setSelectedRoom}
+              onOpenBooking={handleOpenBooking}
+              onRefresh={() => fetchSchedule(selectedDate)}
+            />
+          ) : view === "my-bookings" && session ? (
+            <MyBookingsView
+              bookings={myBookings}
+              rooms={activeRooms}
+              loading={myLoading}
+              error={myError}
+              notice={myNotice}
+              onDismissNotice={() => setMyNotice("")}
+              onOpenBooking={(triggerEl) =>
+                handleOpenBooking({ date: selectedDate }, triggerEl)
+              }
+              onCancelled={handleBookingCancelled}
+              onRefresh={fetchMyBookings}
+            />
+          ) : (
             <div className="rb-stack" style={{ gap: 48 }}>
               <div className="rb-subpage-head js-reveal">
-                <div className="rb-eyebrow">
-                  <span className="rb-eyebrow-line" />
-                  <span>Learn by building</span>
+                <div className="rb-subpage-head-main">
+                  <div className="rb-eyebrow">
+                    <span className="rb-eyebrow-line" />
+                    <span>Kiến trúc &amp; Lộ trình Slot 3–4</span>
+                  </div>
+                  <h1>Từ đặc tả Spec-v1 đến sản phẩm chạy thật.</h1>
+                  <p>
+                    RoomBook triển khai đầy đủ 8 yêu cầu bắt buộc (R1–R8) trên
+                    nền React + TypeScript, Supabase Postgres (RLS, GiST EXCLUDE,
+                    RPC) và Vercel.
+                  </p>
                 </div>
-                <h1>Từ bản giới thiệu đến chức năng chạy thật.</h1>
-                <p>
-                  Dùng chính RoomBook để thực hành theo slide, với đầu ra rõ
-                  ràng ở mỗi chặng.
-                </p>
               </div>
 
-              <section className="rb-grid-3 js-stagger-group">
-                <article className="rb-card-white js-stagger-item">
-                  <span className="rb-tag">Điểm xuất phát</span>
-                  <h2>React starter</h2>
-                  <p>Trang giới thiệu và lịch minh họa có bộ lọc.</p>
+              <section className="rb-roadmap-split js-stagger-group">
+                <article className="rb-roadmap-card js-stagger-item">
+                  <span className="rb-mono-tag">SLOT 3 · SPEC-V1</span>
+                  <h2>Đặc tả nghiệp vụ &amp; hợp đồng dữ liệu</h2>
+                  <p>
+                    Chốt PRD, 8 user story kèm Acceptance Criteria kiểm chứng
+                    được, 6 ADR kiến trúc và ma trận Traceability.
+                  </p>
                   <ul>
-                    <li>Dữ liệu mẫu trong src/data.ts</li>
-                    <li>Chưa có đăng nhập, API, database</li>
-                    <li>Chưa có nghiệp vụ đặt và hủy phòng</li>
+                    <li>Xác thực Supabase Auth (email + mật khẩu)</li>
+                    <li>Khung giờ 08:00–18:00, bước 15 phút, tối đa 4 giờ</li>
+                    <li>Chống trùng bằng EXCLUDE USING gist trên DB</li>
+                    <li>Che mục đích bằng view bookings_public</li>
                   </ul>
                 </article>
-                <article className="rb-card-white js-stagger-item">
-                  <span className="rb-tag">Slot 3 · Spec-v1</span>
-                  <h2>Làm rõ và thiết kế</h2>
-                  <p>Rà soát yêu cầu với AI trước khi triển khai.</p>
+
+                <article className="rb-roadmap-card js-stagger-item">
+                  <span className="rb-mono-tag">SLOT 4 · MVP-V1</span>
+                  <h2>Triển khai xuyên suốt UI–API–DB &amp; Deploy</h2>
+                  <p>
+                    Kết nối giao diện thật với Supabase Cloud, chạy kiểm thử SQL
+                    + đồng thời 2 luồng song song và xuất bản lên Vercel.
+                  </p>
                   <ul>
-                    <li>PRD, user story, tiêu chí nghiệm thu</li>
-                    <li>Quy tắc trùng giờ và quyền sở hữu</li>
-                    <li>Luồng UI / API / dữ liệu, quyết định thiết kế</li>
-                  </ul>
-                </article>
-                <article className="rb-card-white js-stagger-item">
-                  <span className="rb-tag">Slot 4 · MVP-v1</span>
-                  <h2>Triển khai và xác minh</h2>
-                  <p>Hoàn thành một luồng xuyên suốt bằng AI agent.</p>
-                  <ul>
-                    <li>UI kết nối API và dữ liệu thật</li>
-                    <li>Review diff, kiểm tra và lưu bằng chứng</li>
-                    <li>Tái sử dụng Skill, dùng Plugin và MCP</li>
+                    <li>Dialog đặt phòng &amp; kiểm tra lỗi tức thời</li>
+                    <li>Lịch của tôi gồm lịch active và lịch đã hủy</li>
+                    <li>Hủy lịch mềm bảo toàn bản ghi, chỉ chủ lịch được hủy</li>
+                    <li>Kiểm chứng persistence sau F5 và URL production</li>
                   </ul>
                 </article>
               </section>
@@ -866,19 +886,23 @@ function App() {
               <section className="js-reveal">
                 <div className="rb-eyebrow">
                   <span className="rb-eyebrow-line" />
-                  <span>Phạm vi sản phẩm</span>
+                  <span>Phạm vi 6 mô-đun cốt lõi</span>
                 </div>
-                <h2 className="rb-h2">6 chức năng dự kiến.</h2>
-                <div className="rb-grid-3 js-stagger-group">
-                  {features.map((item) => (
+                <h2 className="rb-h2">Các khả năng đã kết nối dữ liệu thật.</h2>
+                <div className="rb-feature-ledger js-stagger-group">
+                  {features.map((item, idx) => (
                     <article
                       key={item.title}
-                      className="rb-card-white js-stagger-item"
+                      className="rb-feature-ledger-row js-stagger-item"
                     >
-                      <span className="rb-tag">{item.icon}</span>
-                      <h3>{item.title}</h3>
-                      <p>{item.description}</p>
-                      <div className="rb-rule-foot">{item.rule}</div>
+                      <span className="rb-mono-tag">
+                        0{idx + 1}
+                      </span>
+                      <div>
+                        <h3>{item.title}</h3>
+                        <p>{item.description}</p>
+                      </div>
+                      <span className="rb-feature-status">Đã triển khai</span>
                     </article>
                   ))}
                 </div>
@@ -892,29 +916,31 @@ function App() {
         <div className="rb-container">
           <div className="rb-footer-grid">
             <div>
-              <div className="rb-logo" style={{ marginBottom: 10 }}>
+              <div className="rb-logo" style={{ marginBottom: 12 }}>
                 RoomBook<span>.</span>
               </div>
-              <p style={{ fontSize: 13.5, color: "var(--slate-muted)" }}>
-                Không gian tốt, ý tưởng hay. Nền tảng tra cứu và đặt phòng học
-                nhóm cho sinh viên — React starter cho Slot 3 &amp; 4.
+              <p className="rb-footer-desc">
+                Nền tảng tra cứu lịch trống và đặt phòng học nhóm trong khuôn
+                viên trường. Vận hành trên Supabase Postgres và Vercel.
               </p>
             </div>
+
             <div>
-              <h4>Phòng học mẫu</h4>
+              <h4>Danh mục phòng</h4>
               <ul>
-                <li>Phòng A · 6 chỗ · Tầng 2</li>
+                <li>Phòng A · 06 chỗ · Tầng 2</li>
                 <li>Phòng B · 10 chỗ · Tầng 2</li>
-                <li>Phòng C · 4 chỗ · Tầng 3</li>
+                <li>Phòng C · 04 chỗ · Tầng 3</li>
               </ul>
             </div>
+
             <div>
               <h4>Điều hướng</h4>
               <ul>
                 <li>
                   <button
                     type="button"
-                    className="rb-nav-link"
+                    className="rb-footer-link"
                     onClick={() => navigateTo("overview")}
                   >
                     Tổng quan
@@ -923,38 +949,53 @@ function App() {
                 <li>
                   <button
                     type="button"
-                    className="rb-nav-link"
-                    onClick={() => navigateTo("schedule")}
+                    className="rb-footer-link"
+                    onClick={() => navigateTo("schedule", "all")}
                   >
-                    Lịch phòng mẫu
+                    Lịch phòng
                   </button>
                 </li>
+                {session && (
+                  <li>
+                    <button
+                      type="button"
+                      className="rb-footer-link"
+                      onClick={() => navigateTo("my-bookings")}
+                    >
+                      Lịch của tôi
+                    </button>
+                  </li>
+                )}
                 <li>
                   <button
                     type="button"
-                    className="rb-nav-link"
+                    className="rb-footer-link"
                     onClick={() => navigateTo("learning")}
                   >
-                    Hành trình phát triển
+                    Lộ trình
                   </button>
                 </li>
               </ul>
             </div>
-            <div>
-              <h4>Phạm vi bài thực hành</h4>
-              <ul>
-                <li>Slot 3 · Spec-v1</li>
-                <li>Slot 4 · MVP-v1</li>
-                <li>6 chức năng dự kiến</li>
-              </ul>
-            </div>
           </div>
+
           <div className="rb-footer-bottom">
-            <span>© 2026 RoomBook. React starter · Slot 3 &amp; 4.</span>
-            <span>Thiết kế trên Google Stitch · Hiệu ứng GSAP ScrollTrigger</span>
+            <span>© 2026 RoomBook · Campus Room Booking</span>
+            <span className="rb-mono-inline">
+              Asia/Ho_Chi_Minh · 08:00–18:00 · Supabase + Vercel
+            </span>
           </div>
         </div>
       </footer>
+
+      {session && dialogOpen && (
+        <BookingDialog
+          rooms={activeRooms}
+          prefill={dialogPrefill}
+          onClose={handleCloseBooking}
+          onCreated={handleBookingCreated}
+        />
+      )}
     </div>
   );
 }

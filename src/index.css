@@ -1,18 +1,39 @@
 :root {
-  --bg: #ffffff;
-  --surface-low: #f2f4f8;
-  --surface-container: #eceef2;
-  --surface-high: #e6e8ec;
+  --bg: #f8f9fa;
+  --surface-pure: #ffffff;
+  --surface-low: #f1f4f8;
+  --surface-container: #e8ecf2;
+  --surface-high: #dce2ec;
+
   --navy: #1d2b44;
-  --navy-deep: #07162e;
-  --slate: #506074;
-  --slate-muted: #6f7f95;
-  --slate-card: #58697f;
-  --text-main: #191c1f;
-  --text-variant: #44474d;
-  --border-hair: rgba(29, 43, 68, 0.08);
-  --shadow-soft: 0 4px 20px -2px rgba(29, 43, 68, 0.05);
-  --shadow-hover: 0 14px 34px -6px rgba(29, 43, 68, 0.14);
+  --navy-deep: #111c30;
+  --navy-soft: rgba(29, 43, 68, 0.08);
+
+  --ink: #18181b;
+  --ink-muted: #525d70;
+  --ink-subtle: #64748b;
+
+  --border-hair: rgba(24, 24, 27, 0.09);
+  --border-strong: rgba(29, 43, 68, 0.18);
+
+  --status-active-bg: #e7f3ee;
+  --status-active-ink: #1e5641;
+  --status-cancel-bg: #f1f5f9;
+  --status-cancel-ink: #64748b;
+  --status-busy-bg: #e8edf5;
+  --status-busy-ink: #334155;
+  --status-error-bg: #fef2f2;
+  --status-error-ink: #991b1b;
+  --status-error-border: #fecaca;
+
+  --shadow-soft: 0 6px 24px -8px rgba(29, 43, 68, 0.07);
+  --shadow-hover: 0 18px 40px -12px rgba(29, 43, 68, 0.14);
+
+  --font-display: "Bricolage Grotesque", "Be Vietnam Pro", system-ui, sans-serif;
+  --font-body: "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 *,
@@ -34,13 +55,12 @@ html {
 body {
   margin: 0;
   background: var(--bg);
-  color: var(--text-main);
-  font-family: "Be Vietnam Pro", system-ui, -apple-system, BlinkMacSystemFont,
-    "Segoe UI", sans-serif;
+  color: var(--ink);
+  font-family: var(--font-body);
   font-size: 15px;
-  line-height: 1.6;
+  line-height: 1.62;
   -webkit-font-smoothing: antialiased;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 h1,
@@ -49,14 +69,32 @@ h3,
 h4,
 p,
 ul,
+dl,
+dd,
+dt,
+figure,
 pre {
   margin: 0;
+}
+
+img {
+  display: block;
+  max-width: 100%;
 }
 
 button,
 input,
 select {
   font: inherit;
+}
+
+code {
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  background: var(--surface-low);
+  padding: 2px 6px;
+  border-radius: 6px;
+  color: var(--navy);
 }
 
 a {
@@ -70,4 +108,16 @@ input:focus-visible,
 select:focus-visible {
   outline: 2px solid var(--navy);
   outline-offset: 2px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
